@@ -244,4 +244,27 @@ export const deleteBarber = (id, token) => {
   );
 };
 
+export const sendAdminEmailToCustomer = (payload, token) => {
+  return api.post(
+    "/admin/send-email",
+    payload,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+};
+
+export const getAdminEmailConfig = (token) => {
+  return api.get(
+    "/admin/email-config",
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+};
+
 export default api;

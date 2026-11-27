@@ -56,15 +56,6 @@ function Navbar() {
           {/* Authentication */}
           {user ? (
             <>
-              {user.role === "admin" && (
-                <NavLink
-                  to="/admin"
-                  className="nav-admin-link"
-                >
-                  ⚡ Admin Panel
-                </NavLink>
-              )}
-
               <NavLink to="/profile">
                 Profile
               </NavLink>

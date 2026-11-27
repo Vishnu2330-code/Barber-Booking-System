@@ -351,8 +351,34 @@ export const sendBookingStatusEmail = async (booking, status) => {
     };
 
     const isTestAccount = !process.env.EMAIL_USER || !process.env.EMAIL_PASS;
-    const info = await transporter.sendMail(mailOptions);
-    console.log(`✅ [Nodemailer] Status "${status}" email sent to ${recipientEmail} (Message ID: ${info.messageId})`);
+    let info;
+    try {
+      info = await transporter.sendMail(mailOptions);
+      console.log(`✅ [Nodemailer] Status "${status}" email sent to ${recipientEmail} (Message ID: ${info.messageId})`);
+    } catch (primaryErr) {
+      console.warn(`⚠️ [Nodemailer] Primary send failed (${primaryErr.message}). Attempting Ethereal test fallback...`);
+      const testAccount = await nodemailer.createTestAccount();
+      const fallbackTransporter = nodemailer.createTransport({
+        host: "smtp.ethereal.email",
+        port: 587,
+        secure: false,
+        auth: { user: testAccount.user, pass: testAccount.pass },
+      });
+      info = await fallbackTransporter.sendMail(mailOptions);
+      const previewUrl = nodemailer.getTestMessageUrl(info);
+      console.log(`🔗 [Nodemailer Preview URL]: ${previewUrl}`);
+      return {
+        success: true,
+        messageId: info.messageId,
+        previewUrl: previewUrl || null,
+        status,
+        recipient: recipientEmail,
+        isTestAccount: true,
+        warning: primaryErr.message.includes("535")
+          ? "Gmail authentication failed (535 Bad Credentials). Update EMAIL_PASS in backend/.env with a valid Google App Password."
+          : primaryErr.message,
+      };
+    }
 
     // If using Ethereal test account, print preview URL to terminal
     const previewUrl = nodemailer.getTestMessageUrl(info);
@@ -379,6 +405,276 @@ export const sendBookingStatusEmail = async (booking, status) => {
 };
 
 
+/**
+ * Generate responsive HTML email markup for custom messages from Admin to Customer
+ */
+export const generateAdminDirectEmailHtml = ({
+  customerName = "Valued Client",
+  adminName = "Barber Shop Admin",
+  adminEmail = process.env.EMAIL_USER || "admin@barbershop.com",
+  subject,
+  message,
+  bookingDetails = null,
+  to = "",
+}) => {
+  const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+  const formattedMessage = message
+    .split("\n\n")
+    .map(
+      (p) =>
+        `<p style="margin: 0 0 16px 0; font-size: 15px; line-height: 1.7; color: #e2e8f0;">${p.replace(
+          /\n/g,
+          "<br />"
+        )}</p>`
+    )
+    .join("");
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${subject || "Message from Barber Shop Admin"}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #0f1115; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f3f4f6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #0f1115; padding: 40px 15px;">
+    <tr>
+      <td align="center">
+        <!-- Main Container -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 580px; background-color: #1a1d24; border-radius: 12px; overflow: hidden; border: 1px solid #2a2f3a; box-shadow: 0 10px 30px rgba(0,0,0,0.4);">
+          
+          <!-- Header Banner -->
+          <tr>
+            <td style="padding: 32px 30px 24px 30px; text-align: center; background: linear-gradient(135deg, #1f242d 0%, #161920 100%); border-bottom: 2px solid #d4af37;">
+              <div style="font-size: 26px; font-weight: 800; letter-spacing: 2px; color: #d4af37; text-transform: uppercase;">
+                ✂️ BARBER SHOP
+              </div>
+              <div style="font-size: 13px; color: #9ca3af; letter-spacing: 1px; margin-top: 4px; text-transform: uppercase;">
+                Premium Grooming Lounge
+              </div>
+            </td>
+          </tr>
+
+          <!-- Body Content -->
+          <tr>
+            <td style="padding: 32px 30px;">
+              <!-- Admin Official Badge -->
+              <div style="text-align: center; margin-bottom: 20px;">
+                <span style="display: inline-block; padding: 6px 16px; border-radius: 20px; font-size: 12px; font-weight: 700; letter-spacing: 1px; background-color: #fef3c7; color: #92400e;">
+                  📩 OFFICIAL MESSAGE FROM ADMIN
+                </span>
+              </div>
+
+              <!-- Greeting & Headline -->
+              <h1 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 700; color: #ffffff; text-align: center;">
+                ${subject}
+              </h1>
+              <p style="margin: 0 0 20px 0; font-size: 15px; color: #9ca3af; text-align: center;">
+                Hello <strong style="color: #ffffff;">${customerName}</strong>,
+              </p>
+
+              <!-- Main Message Card -->
+              <div style="background-color: #12141a; border-radius: 10px; border: 1px solid #262b35; padding: 24px; margin-bottom: 24px;">
+                ${formattedMessage}
+              </div>
+
+              <!-- Optional Booking Reference Card -->
+              ${
+                bookingDetails
+                  ? `
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #12141a; border-radius: 10px; border: 1px solid #262b35; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 18px;">
+                    <div style="font-size: 12px; font-weight: 700; color: #9ca3af; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px; border-bottom: 1px solid #262b35; padding-bottom: 6px;">
+                      Associated Appointment
+                    </div>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="4" border="0" style="font-size: 13px;">
+                      ${bookingDetails.service ? `<tr><td style="color: #9ca3af;" width="35%">Service:</td><td style="color: #ffffff; font-weight: 600;">${bookingDetails.service}</td></tr>` : ""}
+                      ${bookingDetails.barber ? `<tr><td style="color: #9ca3af;">Barber:</td><td style="color: #ffffff; font-weight: 600;">${bookingDetails.barber}</td></tr>` : ""}
+                      ${bookingDetails.date ? `<tr><td style="color: #9ca3af;">Date & Time:</td><td style="color: #ffffff; font-weight: 600;">${bookingDetails.date} at ${bookingDetails.time || ""}</td></tr>` : ""}
+                      ${bookingDetails.status ? `<tr><td style="color: #9ca3af;">Status:</td><td style="color: #d4af37; font-weight: 700; text-transform: capitalize;">${bookingDetails.status}</td></tr>` : ""}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+              `
+                  : ""
+              }
+
+              <!-- Sender Info Box -->
+              <div style="background-color: #1e232d; border-left: 3px solid #d4af37; padding: 14px 18px; border-radius: 6px; margin-bottom: 24px; font-size: 13px; color: #cbd5e1;">
+                <div style="font-weight: 700; color: #f1f5f9; margin-bottom: 4px;">Sent by Salon Administration</div>
+                <div>Admin: <strong>${adminName}</strong> (<a href="mailto:${adminEmail}" style="color: #d4af37; text-decoration: none;">${adminEmail}</a>)</div>
+              </div>
+
+              <!-- CTA Button -->
+              <div style="text-align: center; margin-top: 24px; margin-bottom: 10px;">
+                <a href="${clientUrl}" target="_blank" style="display: inline-block; background-color: #d4af37; color: #000000; padding: 12px 28px; border-radius: 6px; font-size: 14px; font-weight: 700; text-decoration: none; letter-spacing: 0.5px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);">
+                  Visit Barber Shop
+                </a>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 20px 30px; text-align: center; background-color: #12141a; border-top: 1px solid #232730; font-size: 12px; color: #6b7280; line-height: 1.6;">
+              <p style="margin: 0 0 6px 0;">Barber Shop &bull; Premium Grooming &bull; Always Sharp</p>
+              <p style="margin: 0;">This email was sent by the Barber Shop Admin to <strong style="color: #9ca3af;">${to || "our customer"}</strong>. If you have questions, reply directly to <a href="mailto:${adminEmail}" style="color: #d4af37; text-decoration: none;">${adminEmail}</a>.</p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `;
+
+  const text = `
+Barber Shop - Message from Administration
+=====================================================
+
+Hello ${customerName},
+
+${message}
+
+${bookingDetails ? `\nAssociated Appointment:\n- Service: ${bookingDetails.service || "N/A"}\n- Barber: ${bookingDetails.barber || "N/A"}\n- Date: ${bookingDetails.date || "N/A"} ${bookingDetails.time || ""}\n- Status: ${bookingDetails.status || "N/A"}\n` : ""}
+Sent by: ${adminName} (${adminEmail})
+Visit website: ${clientUrl}
+
+---
+Barber Shop Premium Grooming Lounge
+  `.trim();
+
+  return { html, text };
+};
+
+/**
+ * Send custom email directly from Admin to a customer
+ *
+ * @param {Object} options
+ * @param {String} options.to - Customer recipient email
+ * @param {String} [options.customerName] - Customer display name
+ * @param {String} [options.adminName] - Admin sender name
+ * @param {String} [options.adminEmail] - Admin sender email
+ * @param {String} options.subject - Subject line
+ * @param {String} options.message - Email content body
+ * @param {Object} [options.bookingDetails] - Optional booking reference
+ * @returns {Promise<Object>}
+ */
+export const sendAdminDirectEmail = async ({
+  to,
+  customerName = "Valued Client",
+  adminName = "Barber Shop Admin",
+  adminEmail = null,
+  subject = "Important Message from Barber Shop",
+  message = "",
+  bookingDetails = null,
+}) => {
+  try {
+    if (!to || !to.trim()) {
+      return { success: false, error: "Recipient email is required" };
+    }
+    if (!message || !message.trim()) {
+      return { success: false, error: "Email message cannot be empty" };
+    }
+
+    const actualAdminEmail = adminEmail || process.env.EMAIL_USER || "admin@barbershop.com";
+    const fromAddress =
+      process.env.EMAIL_FROM || `"${adminName}" <${actualAdminEmail}>`;
+
+    const { html, text } = generateAdminDirectEmailHtml({
+      customerName,
+      adminName,
+      adminEmail: actualAdminEmail,
+      subject,
+      message,
+      bookingDetails,
+      to,
+    });
+
+    const mailOptions = {
+      from: fromAddress,
+      replyTo: actualAdminEmail,
+      to: to.trim(),
+      subject,
+      text,
+      html,
+    };
+
+    let transporter;
+    try {
+      transporter = await getTransporter();
+      const info = await transporter.sendMail(mailOptions);
+      console.log(`✅ [Nodemailer] Admin mail sent to ${to} (Message ID: ${info.messageId})`);
+
+      const previewUrl = nodemailer.getTestMessageUrl(info);
+      if (previewUrl) {
+        console.log(`🔗 [Nodemailer Preview URL]: ${previewUrl}`);
+      }
+
+      return {
+        success: true,
+        messageId: info.messageId,
+        previewUrl: previewUrl || null,
+        from: fromAddress,
+        to,
+        isTestAccount: !process.env.EMAIL_USER || !process.env.EMAIL_PASS,
+      };
+    } catch (primaryErr) {
+      console.warn(`⚠️ [Nodemailer] Primary SMTP failed: ${primaryErr.message}`);
+
+      // Attempt Ethereal mock inbox fallback so testing works in dev
+      try {
+        const testAccount = await nodemailer.createTestAccount();
+        const fallbackTransporter = nodemailer.createTransport({
+          host: "smtp.ethereal.email",
+          port: 587,
+          secure: false,
+          auth: { user: testAccount.user, pass: testAccount.pass },
+        });
+
+        const fallbackInfo = await fallbackTransporter.sendMail(mailOptions);
+        const previewUrl = nodemailer.getTestMessageUrl(fallbackInfo);
+        console.log(`🔗 [Nodemailer Fallback Preview]: ${previewUrl}`);
+
+        let warning = primaryErr.message;
+        if (
+          primaryErr.message.includes("BadCredentials") ||
+          primaryErr.message.includes("535")
+        ) {
+          warning =
+            "Gmail rejected your App Password (535 Bad Credentials). Generated test preview link. Update EMAIL_PASS in backend/.env with a valid Google App Password.";
+        }
+
+        return {
+          success: true,
+          messageId: fallbackInfo.messageId,
+          previewUrl: previewUrl || null,
+          from: fromAddress,
+          to,
+          isTestAccount: true,
+          warning,
+        };
+      } catch (fallbackErr) {
+        return {
+          success: false,
+          error: primaryErr.message,
+        };
+      }
+    }
+  } catch (error) {
+    console.error("❌ [Nodemailer] Error in sendAdminDirectEmail:", error.message);
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+};
+
 // Convenience helpers
 export const sendConfirmationEmail = (booking) =>
   sendBookingStatusEmail(booking, "confirmed");
@@ -396,4 +692,6 @@ export default {
   sendConfirmationEmail,
   sendCompletionEmail,
   sendCancellationEmail,
+  generateAdminDirectEmailHtml,
+  sendAdminDirectEmail,
 };

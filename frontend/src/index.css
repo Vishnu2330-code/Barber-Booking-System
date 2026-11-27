@@ -1374,14 +1374,14 @@ button {
    ========================================================================== */
 
 .admin-login-wrapper {
-  min-height: calc(100vh - 140px);
+  min-height: 100vh;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 50px 20px;
   background: radial-gradient(circle at 50% 20%, #171b24 0%, #0c0e12 100%);
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .admin-login-backdrop {
@@ -5778,7 +5778,10 @@ button {
   z-index: 2;
   width: 100%;
   max-width: 980px;
-  background: rgba(15, 19, 27, 0.92);
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+  background: rgba(15, 19, 27, 0.95);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   border: 1px solid rgba(212, 175, 55, 0.4);

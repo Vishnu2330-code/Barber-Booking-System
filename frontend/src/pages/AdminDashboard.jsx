@@ -17,6 +17,8 @@ import {
   getBarbers,
   resendBookingEmail,
   testEmailApi,
+  sendAdminEmailToCustomer,
+  getAdminEmailConfig,
 } from "../services/api";
 
 
@@ -72,6 +74,22 @@ function AdminDashboard() {
     image: "",
   });
 
+  // Admin Email Configuration & Compose Modal
+  const [emailConfig, setEmailConfig] = useState({
+    adminEmail: "vishnu301120@gmail.com",
+    service: "gmail",
+    isConfigured: true,
+  });
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [emailForm, setEmailForm] = useState({
+    to: "",
+    customerName: "",
+    subject: "",
+    message: "",
+    template: "custom",
+    bookingId: null,
+  });
+
   const showNotification = (text, type = "success") => {
     setMessage({ text, type });
     setTimeout(() => setMessage({ text: "", type: "" }), 4000);
@@ -91,6 +109,9 @@ function AdminDashboard() {
 
       if (statsRes.data && statsRes.data.stats) {
         setStats(statsRes.data.stats);
+      }
+      if (statsRes.data && statsRes.data.emailConfig) {
+        setEmailConfig(statsRes.data.emailConfig);
       }
       setBookings(bookingsRes.data.bookings || []);
       setServices(Array.isArray(servicesRes.data) ? servicesRes.data : servicesRes.data.services || []);
@@ -191,6 +212,137 @@ function AdminDashboard() {
     } catch (err) {
       console.error("Error sending test email:", err);
       showNotification(err.response?.data?.message || "Failed to send test email", "error");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Open Compose Modal for a specific registered customer
+  const handleOpenEmailCustomer = (customer) => {
+    setEmailForm({
+      to: customer.email || "",
+      customerName: customer.name || "Customer",
+      subject: `Update from Barber Shop Lounge`,
+      message: `Dear ${customer.name || "Customer"},\n\nWe hope this message finds you well! We are reaching out from Barber Shop to check in and see if you are ready for your next fresh cut and grooming session.\n\nOur expert barbers are available and eager to give you a sharp, premium look.\n\nWarm regards,\nBarber Shop Management`,
+      template: "custom",
+      bookingId: null,
+    });
+    setShowEmailModal(true);
+  };
+
+  // Open Compose Modal for a specific booking
+  const handleOpenEmailBooking = (booking) => {
+    const custName = booking.user?.name || "Customer";
+    const custEmail = booking.user?.email || "";
+    setEmailForm({
+      to: custEmail,
+      customerName: custName,
+      subject: `Update regarding your ${booking.service} appointment on ${booking.date}`,
+      message: `Dear ${custName},\n\nWe are writing to you regarding your appointment for ${booking.service} with barber ${booking.barber} scheduled for ${booking.date} at ${booking.time}.\n\nPlease let us know if you need to adjust your timing or have any special styling requests before your visit.\n\nLooking forward to seeing you!\n\nWarm regards,\nBarber Shop Team`,
+      template: "booking_notice",
+      bookingId: booking._id,
+    });
+    setShowEmailModal(true);
+  };
+
+  // Open blank Compose Modal
+  const handleOpenComposeEmail = () => {
+    const firstUser = users.length > 0 ? users[0] : null;
+    setEmailForm({
+      to: firstUser ? firstUser.email : "",
+      customerName: firstUser ? firstUser.name : "",
+      subject: "Exclusive Grooming Update from Barber Shop",
+      message: `Hello ${firstUser?.name || "Valued Client"},\n\nWe appreciate you being part of our Barber Shop family! Please feel free to reach out with any questions or book your next styling session.\n\nBest regards,\nBarber Shop Team`,
+      template: "custom",
+      bookingId: null,
+    });
+    setShowEmailModal(true);
+  };
+
+  // Switch pre-made templates
+  const handleTemplateSelect = (templateType) => {
+    const custName = emailForm.customerName || "Valued Client";
+    if (templateType === "reminder") {
+      setEmailForm((prev) => ({
+        ...prev,
+        template: "reminder",
+        subject: `Appointment Reminder - Barber Shop Grooming`,
+        message: `Dear ${custName},\n\nThis is a friendly reminder for your upcoming grooming appointment at Barber Shop! Our barbers are prepared to give you a sharp, confident look.\n\nPlease aim to arrive 5 to 10 minutes early. If you need to make any changes or reschedule, let us know.\n\nSee you soon!\nBarber Shop Team`,
+      }));
+    } else if (templateType === "discount") {
+      setEmailForm((prev) => ({
+        ...prev,
+        template: "discount",
+        subject: `✂️ Special 20% Discount On Your Next Visit!`,
+        message: `Dear ${custName},\n\nAs one of our valued clients, we want to thank you for your support with an exclusive 20% discount on any hair or grooming service on your next visit!\n\nSimply book online and show this email to our front desk upon arrival to claim your discount.\n\nWe look forward to seeing you sharp,\nBarber Shop Team`,
+      }));
+    } else if (templateType === "feedback") {
+      setEmailForm((prev) => ({
+        ...prev,
+        template: "feedback",
+        subject: `⭐ Thank You for Visiting Barber Shop!`,
+        message: `Dear ${custName},\n\nThank you for trusting Barber Shop with your grooming needs! We hope you loved your new style.\n\nYour satisfaction means everything to us. If you have any feedback or reviews, we would love to hear your thoughts.\n\nUntil next time,\nBarber Shop Team`,
+      }));
+    } else {
+      setEmailForm((prev) => ({
+        ...prev,
+        template: "custom",
+        subject: `Message from Barber Shop Administration`,
+        message: `Hello ${custName},\n\nWe are pleased to connect with you regarding your grooming preferences at Barber Shop.\n\nBest regards,\nBarber Shop Team`,
+      }));
+    }
+  };
+
+  // Submit and send email from Admin to Customer via Nodemailer
+  const handleSendAdminEmail = async (e) => {
+    e.preventDefault();
+    if (!emailForm.to || !emailForm.to.trim()) {
+      showNotification("Please specify customer recipient email", "error");
+      return;
+    }
+    if (!emailForm.subject.trim() || !emailForm.message.trim()) {
+      showNotification("Subject and message are required", "error");
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const res = await sendAdminEmailToCustomer(
+        {
+          to: emailForm.to.trim(),
+          customerName: emailForm.customerName,
+          subject: emailForm.subject.trim(),
+          message: emailForm.message.trim(),
+          bookingId: emailForm.bookingId,
+        },
+        token
+      );
+
+      if (res.data?.success) {
+        setShowEmailModal(false);
+        const adminSender = emailConfig.adminEmail || "Admin";
+        if (res.data?.result?.warning) {
+          showNotification(
+            `Preview generated! Note: ${res.data.result.warning}`
+          );
+        } else if (res.data?.result?.isTestAccount) {
+          showNotification(
+            `✉️ Test preview email generated to ${emailForm.to} (check server logs for link)`
+          );
+        } else {
+          showNotification(
+            `✅ Email sent from admin (${adminSender}) to customer (${emailForm.to})!`
+          );
+        }
+      } else {
+        showNotification(res.data?.message || "Failed to send email", "error");
+      }
+    } catch (err) {
+      console.error("Error sending admin email:", err);
+      showNotification(
+        err.response?.data?.message || "Failed to send email. Check SMTP settings.",
+        "error"
+      );
     } finally {
       setActionLoading(false);
     }
@@ -734,8 +886,30 @@ function AdminDashboard() {
                   placeholder="Search by customer, barber, service..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #ccc", minWidth: "260px" }}
+                  style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #ccc", minWidth: "240px" }}
                 />
+                <button
+                  type="button"
+                  onClick={handleOpenComposeEmail}
+                  disabled={actionLoading}
+                  style={{
+                    padding: "8px 16px",
+                    borderRadius: "6px",
+                    border: "none",
+                    background: "linear-gradient(135deg, #d4af37 0%, #aa820a 100%)",
+                    color: "#000",
+                    fontWeight: "700",
+                    fontSize: "0.85rem",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    boxShadow: "0 2px 8px rgba(212, 175, 55, 0.25)",
+                  }}
+                  title="Compose and send an email directly to a customer"
+                >
+                  ✉️ Compose Mail to Customer
+                </button>
                 <button
                   type="button"
                   onClick={handleTestEmail}
@@ -755,8 +929,25 @@ function AdminDashboard() {
                   }}
                   title="Send a test email using Nodemailer to verify configuration"
                 >
-                  ✉️ Test Nodemailer
+                  ⚙️ Test Nodemailer
                 </button>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "6px 12px",
+                    borderRadius: "20px",
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    fontSize: "0.8rem",
+                    color: "#475569",
+                  }}
+                  title="Active sender email configured in Nodemailer"
+                >
+                  <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981", display: "inline-block" }}></span>
+                  Admin Mail: <strong style={{ color: "#0f172a" }}>{emailConfig.adminEmail || "vishnu301120@gmail.com"}</strong>
+                </div>
               </div>
             </div>
 
@@ -843,6 +1034,27 @@ function AdminDashboard() {
                         </td>
                         <td style={{ padding: "14px 16px" }}>
                           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                            <button
+                              onClick={() => handleOpenEmailBooking(b)}
+                              disabled={actionLoading}
+                              style={{
+                                background: "#f0fdf4",
+                                border: "1px solid #bbf7d0",
+                                color: "#166534",
+                                cursor: "pointer",
+                                padding: "5px 10px",
+                                borderRadius: "6px",
+                                fontSize: "0.8rem",
+                                fontWeight: "600",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                whiteSpace: "nowrap",
+                              }}
+                              title={`Send email directly to ${b.user?.name || "customer"}`}
+                            >
+                              ✉️ Email
+                            </button>
                             {["confirmed", "completed", "cancelled"].includes(b.status) && (
                               <button
                                 onClick={() => handleResendEmail(b._id, b.status)}
@@ -863,7 +1075,7 @@ function AdminDashboard() {
                                 }}
                                 title={`Resend ${b.status} email to customer`}
                               >
-                                ✉️ Resend
+                                🔄 Resend
                               </button>
                             )}
                             <button
@@ -1328,7 +1540,30 @@ function AdminDashboard() {
         {/* ================= TAB: CUSTOMERS ================= */}
         {activeTab === "users" && (
           <section>
-            <h2 style={{ marginBottom: "1.5rem" }}>Registered Customers ({users.length})</h2>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem", flexWrap: "wrap", gap: "1rem" }}>
+              <h2 style={{ margin: 0 }}>Registered Customers ({users.length})</h2>
+              <button
+                type="button"
+                onClick={handleOpenComposeEmail}
+                disabled={actionLoading}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: "linear-gradient(135deg, #d4af37 0%, #aa820a 100%)",
+                  color: "#000",
+                  fontWeight: "700",
+                  fontSize: "0.85rem",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  boxShadow: "0 2px 8px rgba(212, 175, 55, 0.25)",
+                }}
+              >
+                ✉️ Compose Email to Customer
+              </button>
+            </div>
             <div style={{ overflowX: "auto", background: "#fff", borderRadius: "8px", border: "1px solid #e5e7eb", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.95rem" }}>
                 <thead>
@@ -1338,12 +1573,13 @@ function AdminDashboard() {
                     <th style={{ padding: "14px 16px" }}>Phone</th>
                     <th style={{ padding: "14px 16px" }}>Role</th>
                     <th style={{ padding: "14px 16px" }}>Joined Date</th>
+                    <th style={{ padding: "14px 16px" }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {users.length === 0 ? (
                     <tr>
-                      <td colSpan="5" style={{ padding: "30px 16px", textAlign: "center", color: "#9ca3af" }}>
+                      <td colSpan="6" style={{ padding: "30px 16px", textAlign: "center", color: "#9ca3af" }}>
                         No registered customers found.
                       </td>
                     </tr>
@@ -1370,6 +1606,28 @@ function AdminDashboard() {
                         <td style={{ padding: "14px 16px", color: "#9ca3af", fontSize: "0.85rem" }}>
                           {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "N/A"}
                         </td>
+                        <td style={{ padding: "14px 16px" }}>
+                          <button
+                            onClick={() => handleOpenEmailCustomer(u)}
+                            disabled={actionLoading}
+                            style={{
+                              background: "#eff6ff",
+                              border: "1px solid #bfdbfe",
+                              color: "#1d4ed8",
+                              cursor: "pointer",
+                              padding: "6px 12px",
+                              borderRadius: "6px",
+                              fontSize: "0.85rem",
+                              fontWeight: "600",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "5px",
+                            }}
+                            title={`Send email directly to ${u.name} (${u.email})`}
+                          >
+                            ✉️ Send Mail
+                          </button>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -1377,6 +1635,328 @@ function AdminDashboard() {
               </table>
             </div>
           </section>
+        )}
+
+        {/* ================= MODAL: COMPOSE & SEND EMAIL TO CUSTOMER ================= */}
+        {showEmailModal && (
+          <div
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: "rgba(0,0,0,0.65)",
+              backdropFilter: "blur(4px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 2500,
+              padding: "1.2rem",
+            }}
+          >
+            <div
+              style={{
+                background: "#ffffff",
+                borderRadius: "14px",
+                padding: "28px",
+                maxWidth: "620px",
+                width: "100%",
+                maxHeight: "92vh",
+                overflowY: "auto",
+                boxShadow: "0 20px 40px rgba(0,0,0,0.3)",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              {/* Modal Header */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem", borderBottom: "1px solid #f1f5f9", paddingBottom: "14px" }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: "1.3rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
+                    ✉️ Send Email to Customer
+                  </h3>
+                  <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#64748b" }}>
+                    Deliver an official email from Admin to customer using Nodemailer
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEmailModal(false)}
+                  style={{ background: "#f1f5f9", border: "none", borderRadius: "50%", width: "32px", height: "32px", cursor: "pointer", fontSize: "1.1rem", display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b" }}
+                >
+                  &times;
+                </button>
+              </div>
+
+              {/* Sender & Nodemailer Info Card */}
+              <div
+                style={{
+                  background: "linear-gradient(135deg, #1e293b 0%, #0f172a 100%)",
+                  color: "#f8fafc",
+                  borderRadius: "10px",
+                  padding: "14px 16px",
+                  marginBottom: "1.5rem",
+                  fontSize: "0.85rem",
+                  borderLeft: "4px solid #d4af37",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "1px", color: "#d4af37", textTransform: "uppercase" }}>
+                    Admin Mail Sender (From)
+                  </span>
+                  <span style={{ fontSize: "0.7rem", background: "#334155", color: "#38bdf8", padding: "2px 8px", borderRadius: "10px", fontWeight: "600" }}>
+                    Nodemailer {emailConfig.service ? emailConfig.service.toUpperCase() : "SMTP"}
+                  </span>
+                </div>
+                <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#ffffff" }}>
+                  📧 {emailConfig.adminEmail || "vishnu301120@gmail.com"}
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginTop: "3px" }}>
+                  Sender display name: <strong>Barber Shop Admin</strong>
+                </div>
+              </div>
+
+              {/* Form */}
+              <form onSubmit={handleSendAdminEmail}>
+                {/* Recipient Customer */}
+                <div style={{ marginBottom: "1.1rem" }}>
+                  <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "0.9rem", color: "#334155" }}>
+                    To (Customer Mail ID): <span style={{ color: "#ef4444" }}>*</span>
+                  </label>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <input
+                      type="email"
+                      required
+                      placeholder="customer@example.com"
+                      value={emailForm.to}
+                      onChange={(e) => setEmailForm({ ...emailForm, to: e.target.value })}
+                      style={{
+                        flex: 1,
+                        padding: "10px 14px",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "8px",
+                        fontSize: "0.9rem",
+                        color: "#0f172a",
+                      }}
+                    />
+                    {users.length > 0 && (
+                      <select
+                        onChange={(e) => {
+                          const selected = users.find((u) => u.email === e.target.value);
+                          if (selected) {
+                            setEmailForm({
+                              ...emailForm,
+                              to: selected.email,
+                              customerName: selected.name,
+                            });
+                          }
+                        }}
+                        style={{
+                          padding: "10px",
+                          border: "1px solid #cbd5e1",
+                          borderRadius: "8px",
+                          fontSize: "0.85rem",
+                          maxWidth: "180px",
+                          background: "#f8fafc",
+                        }}
+                      >
+                        <option value="">Select Client...</option>
+                        {users.map((u) => (
+                          <option key={u._id} value={u.email}>
+                            {u.name} ({u.email})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                </div>
+
+                {/* Customer Name */}
+                <div style={{ marginBottom: "1.1rem" }}>
+                  <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "0.9rem", color: "#334155" }}>
+                    Customer Display Name:
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Customer Name"
+                    value={emailForm.customerName}
+                    onChange={(e) => setEmailForm({ ...emailForm, customerName: e.target.value })}
+                    style={{
+                      width: "100%",
+                      padding: "10px 14px",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "8px",
+                      fontSize: "0.9rem",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                </div>
+
+                {/* Quick Templates */}
+                <div style={{ marginBottom: "1.2rem" }}>
+                  <label style={{ display: "block", marginBottom: "8px", fontWeight: "600", fontSize: "0.85rem", color: "#64748b" }}>
+                    Quick Message Templates:
+                  </label>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleTemplateSelect("reminder")}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: "20px",
+                        border: "1px solid #cbd5e1",
+                        background: emailForm.template === "reminder" ? "#dbeafe" : "#f8fafc",
+                        color: emailForm.template === "reminder" ? "#1e40af" : "#475569",
+                        fontWeight: "600",
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      ⏰ Appointment Reminder
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTemplateSelect("discount")}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: "20px",
+                        border: "1px solid #cbd5e1",
+                        background: emailForm.template === "discount" ? "#fef3c7" : "#f8fafc",
+                        color: emailForm.template === "discount" ? "#92400e" : "#475569",
+                        fontWeight: "600",
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      🎁 20% Off Offer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTemplateSelect("feedback")}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: "20px",
+                        border: "1px solid #cbd5e1",
+                        background: emailForm.template === "feedback" ? "#dcfce7" : "#f8fafc",
+                        color: emailForm.template === "feedback" ? "#15803d" : "#475569",
+                        fontWeight: "600",
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      ⭐ Thank You Note
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTemplateSelect("custom")}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: "20px",
+                        border: "1px solid #cbd5e1",
+                        background: emailForm.template === "custom" ? "#f1f5f9" : "#ffffff",
+                        color: "#334155",
+                        fontWeight: "600",
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      ✏️ Custom Note
+                    </button>
+                  </div>
+                </div>
+
+                {/* Email Subject */}
+                <div style={{ marginBottom: "1.1rem" }}>
+                  <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "0.9rem", color: "#334155" }}>
+                    Subject Line: <span style={{ color: "#ef4444" }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter email subject"
+                    value={emailForm.subject}
+                    onChange={(e) => setEmailForm({ ...emailForm, subject: e.target.value })}
+                    style={{
+                      width: "100%",
+                      padding: "10px 14px",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "8px",
+                      fontSize: "0.9rem",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                </div>
+
+                {/* Email Body Message */}
+                <div style={{ marginBottom: "1.5rem" }}>
+                  <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "0.9rem", color: "#334155" }}>
+                    Message Content: <span style={{ color: "#ef4444" }}>*</span>
+                  </label>
+                  <textarea
+                    required
+                    rows="6"
+                    placeholder="Type your message from admin to customer here..."
+                    value={emailForm.message}
+                    onChange={(e) => setEmailForm({ ...emailForm, message: e.target.value })}
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "8px",
+                      fontSize: "0.9rem",
+                      fontFamily: "inherit",
+                      lineHeight: "1.5",
+                      boxSizing: "border-box",
+                      resize: "vertical",
+                    }}
+                  />
+                  <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginTop: "4px" }}>
+                    Supports multi-line text. Professional HTML template automatically styles paragraphs and branding.
+                  </div>
+                </div>
+
+                {/* Modal Action Buttons */}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", borderTop: "1px solid #f1f5f9", paddingTop: "14px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmailModal(false)}
+                    disabled={actionLoading}
+                    style={{
+                      padding: "10px 18px",
+                      borderRadius: "8px",
+                      border: "1px solid #cbd5e1",
+                      background: "#ffffff",
+                      color: "#475569",
+                      fontWeight: "600",
+                      fontSize: "0.9rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={actionLoading}
+                    style={{
+                      padding: "10px 22px",
+                      borderRadius: "8px",
+                      border: "none",
+                      background: "linear-gradient(135deg, #d4af37 0%, #aa820a 100%)",
+                      color: "#000000",
+                      fontWeight: "700",
+                      fontSize: "0.9rem",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      boxShadow: "0 4px 12px rgba(212, 175, 55, 0.3)",
+                    }}
+                  >
+                    {actionLoading ? "Sending Mail..." : "Send Email via Nodemailer 🚀"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         )}
       </main>
     </div>

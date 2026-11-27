@@ -1,0 +1,14 @@
+{
+  "name": "barber-booking-system",
+  "version": "1.0.0",
+  "description": "Barber Booking System with separate customer frontend, admin portal, and backend API",
+  "private": true,
+  "scripts": {
+    "backend": "cd backend && npm run dev",
+    "frontend": "cd frontend && npm run dev",
+    "admin": "cd admin && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "build:admin": "cd admin && npm run build",
+    "seed": "cd backend && npm run seed"
+  }
+}

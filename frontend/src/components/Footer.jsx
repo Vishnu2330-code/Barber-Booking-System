@@ -23,9 +23,6 @@ function Footer() {
           <Link to="/services">Services</Link>
           <Link to="/barbers">Barbers</Link>
           <Link to="/booking">Booking</Link>
-          {user?.role === "admin" && (
-            <Link to="/admin">Admin Panel</Link>
-          )}
         </div>
 
         <div className="footer-section">

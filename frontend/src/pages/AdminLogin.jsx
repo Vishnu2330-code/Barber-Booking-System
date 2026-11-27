@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 
 function AdminLogin() {
   const navigate = useNavigate();
-  const { user, token, login } = useAuth();
+  const { user, token, login, logout } = useAuth();
 
   const [formData, setFormData] = useState({
     email: "",
@@ -15,13 +15,6 @@ function AdminLogin() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [infoNotice, setInfoNotice] = useState("");
-
-  // Redirect if already logged in as admin
-  useEffect(() => {
-    if (token && user?.role === "admin") {
-      window.location.replace("/admin");
-    }
-  }, [token, user]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -83,7 +76,7 @@ function AdminLogin() {
         <div className="admin-glow-circle circle-2"></div>
       </div>
 
-      <div className="admin-gateway-split-card reveal-scale">
+      <div className="admin-gateway-split-card">
         {/* Left Side: System Telemetry & Security Clearance */}
         <div className="admin-telemetry-panel">
           <div className="telemetry-inner">
@@ -151,6 +144,61 @@ function AdminLogin() {
 
         {/* Right Side: Authentication Console */}
         <div className="admin-auth-panel">
+          {/* Active Admin Session Status */}
+          {token && user?.role === "admin" && (
+            <div
+              style={{
+                background: "#f0fdf4",
+                border: "1px solid #bbf7d0",
+                borderRadius: "10px",
+                padding: "14px 16px",
+                marginBottom: "1.2rem",
+                fontSize: "0.9rem",
+                color: "#166534",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <span>
+                  ✅ Signed in as <strong>{user.name || user.email}</strong> ({user.email})
+                </span>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/admin")}
+                    style={{
+                      background: "#16a34a",
+                      color: "#fff",
+                      border: "none",
+                      padding: "5px 12px",
+                      borderRadius: "6px",
+                      fontWeight: "700",
+                      fontSize: "0.8rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Go to Dashboard ⟶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={logout}
+                    style={{
+                      background: "#f3f4f6",
+                      color: "#374151",
+                      border: "1px solid #d1d5db",
+                      padding: "5px 10px",
+                      borderRadius: "6px",
+                      fontWeight: "600",
+                      fontSize: "0.8rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Log Out
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="admin-form-header">
             <div className="admin-badge-pill">ADMIN TERMINAL</div>
             <h1>Executive Sign In</h1>
